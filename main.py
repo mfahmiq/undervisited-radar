@@ -1,56 +1,64 @@
 #!/usr/bin/env python3
-"""Undervisited Radar: rank the next Roblox breakout.
+"""Undervisited Radar — find the next Roblox games about to break out.
 
-Reads one snapshot ({"snapshot_date": ..., "games": [...]}) from
-/input/<id>.in and writes {"ranked": [<game id>, ...]} to
-/output/<id>.out: the eligible games (under 25,000 total visits) most
-likely to pass 100,000 visits within the 30 days after the snapshot,
-likeliest first, at most 10 of them.
+The program takes one snapshot of Roblox games
+({"snapshot_date": ..., "games": [...]}) and returns the shortlist of
+games under 25,000 total visits most likely to reach 100,000 visits
+within the 30 days after the snapshot, most likely first, at most ten.
 
-How it decides
----------------
-1.  Platform gate.  A week where nothing breaks out is slower and
-    weaker than any breakout week, and that shows across the whole
-    platform: the ratio of total daily visits in the second half of
-    the 14-day window to the first half.  On the 12 public practice
-    snapshots every breakout week has drift >= 1.088 and every
-    no-breakout week has drift <= 1.061, so a snapshot below 1.075
-    answers with an empty list.  An empty list is the only answer
-    that scores on a no-breakout week, and any pick scores 0 there.
-2.  Robust trend.  Each game's daily visits are fitted with a
-    Theil-Sen log-linear trend: the median of all pairwise log
-    slopes.  The median makes the fit nearly blind to the one-day
-    spikes that fill these snapshots -- a game that jumps 250 ->
-    7,498 for a single day earns almost no slope credit, while a
-    game climbing 300 -> 1,200 day after day does.  The fitted level
-    on the last day is the launch level.  Games with fewer than
-    three nonzero days get slope 0 and their median nonzero level.
-3.  Projection.  The fitted daily growth rate (floored at 0, capped
-    at 15%/day) is projected 30 days forward at full strength from
-    the fitted level, then multiplied by a staying-power factor
-    built from the favorites share (capped at 0.2) and the average
-    session length (capped at 30 minutes): both are noisy but real
-    signals of a game that keeps its players.  Each factor ranges
-    from 0.5 to 1.0, so staying power can at most quadruple or
-    quarter a projection.
-4.  Gate and rank.  A game is listed only when its projected 30-day
-    visits reach the visits it still needs to hit 100,000.  Listed
-    games are ranked by projected visits, highest first; at most 10.
-    Listing extra weak games only dilutes the score, so quiet weeks
-    naturally produce short lists.
+Input comes from /input/<id>.in (or from the first command-line
+argument) and the answer {"ranked": [<game id>, ...]} goes to
+/output/<id>.out (or to the second command-line argument).
 
-Tuning was done on the 12 public practice snapshots (see README):
-the candidate bracket compared Theil-Sen against OLS, half-window
-and recent-window trends, exponential against linear projection,
-four staying-power weights, and drift gates from 1.05 to 1.09.
-The configuration above won with 12 of 13 practice cases passing
-(the only miss, p01 at 0.387 against a 0.4 bar, turns on a
-three-day-old launch whose daily visits were falling at the
-snapshot and which nothing in the data could have predicted).
+How the shortlist is chosen
+----------------------------
+First, a platform-wide sanity check. On a week when nothing is about
+to break out, the whole platform is quieter: total daily visits grow
+more slowly in the second half of the 14-day window than in the first.
+Across the twelve public practice snapshots, every week that produced
+a breakout has a second-half / first-half ratio of at least 1.088,
+while every week with no breakout stays at or below 1.061. So when
+that ratio (called the drift here) falls below 1.075, the answer is
+an empty list — the only answer that can score on a breakout-free
+week, since any pick at all scores zero there.
 
-Only the standard library is used.  The program is deterministic:
-no randomness, no clock, no network, and ties break on game id.
-It runs in well under a second on a 340-game snapshot.
+Second, a robust trend for each game. Daily visits are fitted with a
+Theil-Sen log-linear trend: the median of the log slopes between every
+pair of nonzero days. Taking the median instead of a least-squares fit
+means a single freak day barely moves the trend — a game sitting at
+roughly 250 visits a day that spikes to 7,498 once earns almost no
+credit, while a game climbing steadily from 300 toward 1,200 day after
+day earns a lot. The fitted value on the final day is the game's
+launch level for the forecast. A game with fewer than three nonzero
+days has no trend to fit: its slope is zero and its level is simply
+the median of its nonzero days.
+
+Third, a 30-day projection. The fitted daily growth rate is floored at
+zero and capped at fifteen percent a day, then run forward for thirty
+days at full strength starting from the fitted level. That raw
+projection is multiplied by a staying-power factor built from two
+signals that a game keeps its players: the share of visits that
+became favorites (capped at 0.2) and the average session length
+(capped at thirty minutes). Each of those two signals maps onto a
+factor between 0.5 and 1.0, so together they can scale a projection
+by anything from a quarter to one — never more, never less.
+
+Finally, the gate and the ranking. A game only makes the list when
+its projected thirty-day visits cover the visits it still needs to
+reach 100,000. Listed games are ordered by projected visits, highest
+first, and the list is cut at ten. Listing extra weak games only
+waters the score down, so quiet weeks naturally yield short lists.
+
+The tuning behind these numbers came from a candidate bracket run
+against the twelve public practice snapshots (see README): Theil-Sen
+against ordinary least squares, half-window and recent-window trends,
+exponential against linear projection, several staying-power weights,
+and drift gates from 1.05 to 1.09. The setup above won the bracket.
+
+Only the Python standard library is used. The program is fully
+deterministic — no randomness, no clock, no network — and ties are
+broken by game id. A 340-game snapshot finishes in well under a
+second.
 """
 
 import json
@@ -59,101 +67,107 @@ import os
 import statistics
 import sys
 
-MAX_DAILY_GROWTH = 0.15   # fastest daily growth rate credited
-FORECAST_DAYS = 30         # days projected after the snapshot
-BREAKOUT_VISITS = 100000   # visits a breakout reaches
-ELIGIBLE_BELOW = 25000     # eligibility ceiling
-EMPTY_WEEK_DRIFT = 1.075   # platform drift below this -> empty list
-FAVORITES_CAP = 0.2        # favorites share above this counts the same
-SESSION_CAP = 30.0         # session minutes above this count the same
-MAX_PICKS = 10
+DAILY_GROWTH_CAP = 0.15    # largest daily growth rate that counts
+FORECAST_HORIZON = 30       # days projected past the snapshot
+BREAKOUT_TARGET = 100000    # visits that make a breakout
+VISITS_CEILING = 25000      # only games below this many visits qualify
+DRIFT_FLOOR = 1.075         # drift below this means an empty answer
+FAV_SHARE_CAP = 0.2         # favorites share above this counts the same
+SESSION_MIN_CAP = 30.0      # session minutes above this count the same
+LIST_LIMIT = 10
 
 
-def robust_trend(daily_visits):
+def pairwise_log_slopes(log_points):
+    """Log slope between every pair of (day, log visits) points."""
+    slopes = []
+    for earlier in range(len(log_points)):
+        for later in range(earlier + 1, len(log_points)):
+            rise = log_points[later][1] - log_points[earlier][1]
+            run = log_points[later][0] - log_points[earlier][0]
+            slopes.append(rise / run)
+    return slopes
+
+
+def trend_fit(daily_visits):
     """Theil-Sen log-linear trend of one game's daily visits.
 
-    Returns (daily_log_slope, fitted_level_on_last_day).  With fewer
-    than three nonzero days there is no trend to fit, so the slope
-    is 0 and the level is the median of the nonzero days.
+    Returns (log_slope_per_day, fitted_level_on_last_day). With fewer
+    than three nonzero days there is no trend to fit, so the slope is
+    0 and the level is the median of the nonzero days.
     """
-    points = [(day, math.log(count))
-              for day, count in enumerate(daily_visits) if count > 0]
-    if len(points) < 3:
-        observed = [count for count in daily_visits if count > 0]
-        level = statistics.median(observed) if observed else 0.0
+    log_points = [(day, math.log(count))
+                  for day, count in enumerate(daily_visits) if count > 0]
+    if len(log_points) < 3:
+        nonzero = [count for count in daily_visits if count > 0]
+        level = statistics.median(nonzero) if nonzero else 0.0
         return 0.0, level
-    pairwise = []
-    for first in range(len(points)):
-        for second in range(first + 1, len(points)):
-            rise = points[second][1] - points[first][1]
-            run = points[second][0] - points[first][0]
-            pairwise.append(rise / run)
-    slope = statistics.median(pairwise)
-    level_at_day_zero = statistics.median(
-        [log_count - slope * day for day, log_count in points])
-    last_day = len(daily_visits) - 1
-    return slope, math.exp(level_at_day_zero + slope * last_day)
+    slope = statistics.median(pairwise_log_slopes(log_points))
+    day_zero_level = statistics.median(
+        [log_count - slope * day for day, log_count in log_points])
+    final_day = len(daily_visits) - 1
+    return slope, math.exp(day_zero_level + slope * final_day)
 
 
-def forecast_30_days(slope, level):
+def project_visits(slope, level):
     """Visits over the next 30 days at a capped, undamped growth rate."""
-    rate = min(max(slope, 0.0), MAX_DAILY_GROWTH)
+    rate = min(max(slope, 0.0), DAILY_GROWTH_CAP)
     total = 0.0
     today = level
-    for _ in range(FORECAST_DAYS):
+    for _ in range(FORECAST_HORIZON):
         total += today
         today *= 1.0 + rate
     return total
 
 
-def staying_power(game):
+def staying_factor(game):
     """Favorites share and session length, each worth 0.5x to 1.0x."""
     visits = max(1, game.get("visits", 0))
-    fav_share = min(game.get("favorites", 0) / visits, FAVORITES_CAP)
-    fav_share /= FAVORITES_CAP
-    session = min(game.get("avg_session_min", 0.0), SESSION_CAP) / SESSION_CAP
+    fav_share = min(game.get("favorites", 0) / visits, FAV_SHARE_CAP)
+    fav_share /= FAV_SHARE_CAP
+    session = min(game.get("avg_session_min", 0.0), SESSION_MIN_CAP)
+    session /= SESSION_MIN_CAP
     return (0.5 + 0.5 * fav_share) * (0.5 + 0.5 * session)
 
 
 def platform_drift(games):
     """Second-half / first-half ratio of total platform daily visits."""
     series = [game.get("daily_visits") or [] for game in games]
-    window = max((len(day) for day in series), default=0)
+    window = max((len(days) for days in series), default=0)
     if window < 2:
         return 1.0
     half = window // 2
     first_half = sum(
-        sum(day[d] for day in series if d < len(day))
+        sum(days[d] for days in series if d < len(days))
         for d in range(half))
     second_half = sum(
-        sum(day[d] for day in series if d < len(day))
+        sum(days[d] for days in series if d < len(days))
         for d in range(half, window))
     if first_half <= 0:
         return 1.0
     return (second_half / (window - half)) / (first_half / half)
 
 
-def rank_games(snapshot):
+def rank_snapshot(snapshot):
     """Return the ranked list of game ids for one snapshot."""
     games = snapshot.get("games", [])
-    if platform_drift(games) < EMPTY_WEEK_DRIFT:
+    if platform_drift(games) < DRIFT_FLOOR:
         return []
-    candidates = []
+    shortlist = []
     for game in games:
         visits = game.get("visits", 0)
-        if visits >= ELIGIBLE_BELOW:
+        if visits >= VISITS_CEILING:
             continue
-        slope, level = robust_trend(game.get("daily_visits") or [])
-        projected = forecast_30_days(slope, level) * staying_power(game)
-        if projected < BREAKOUT_VISITS - visits:
+        slope, level = trend_fit(game.get("daily_visits") or [])
+        projected = project_visits(slope, level) * staying_factor(game)
+        if projected < BREAKOUT_TARGET - visits:
             continue
-        candidates.append((projected, game["id"]))
-    candidates.sort(key=lambda item: (-item[0], item[1]))
-    return [game_id for _, game_id in candidates[:MAX_PICKS]]
+        shortlist.append((projected, game["id"]))
+    shortlist.sort(key=lambda entry: (-entry[0], entry[1]))
+    return [game_id for _, game_id in shortlist[:LIST_LIMIT]]
 
 
-def locate_input():
-    """Input path: argv, then the first .in file under /input."""
+def find_input():
+    """Input path: first argument, else the first .in file under /input."""
     if len(sys.argv) > 1:
         return sys.argv[1]
     try:
@@ -166,8 +180,8 @@ def locate_input():
     return os.path.join("/input", names[0])
 
 
-def locate_output(input_path):
-    """Output path: argv, else MAKEFUN_OUTPUT_DIR, else /output."""
+def find_output(input_path):
+    """Output path: second argument, else MAKEFUN_OUTPUT_DIR, else /output."""
     if len(sys.argv) > 2:
         return sys.argv[2]
     stem = os.path.splitext(os.path.basename(input_path))[0]
@@ -176,11 +190,11 @@ def locate_output(input_path):
 
 
 def main():
-    in_path = locate_input()
-    out_path = locate_output(in_path)
+    in_path = find_input()
+    out_path = find_output(in_path)
     with open(in_path, "r", encoding="utf-8") as handle:
         snapshot = json.load(handle)
-    ranked = rank_games(snapshot)
+    ranked = rank_snapshot(snapshot)
     parent = os.path.dirname(out_path)
     if parent:
         os.makedirs(parent, exist_ok=True)

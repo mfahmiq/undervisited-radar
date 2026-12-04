@@ -4,10 +4,10 @@
 [![rank](https://make.fun/badge/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4/mfahmiq/undervisited-radar/rank.svg)](https://make.fun/bounty/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4)
 [![reward](https://make.fun/badge/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4/mfahmiq/undervisited-radar/reward.svg)](https://make.fun/bounty/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4)
 
-A deterministic Python 3.13 (standard library only) program that reads one
-snapshot of Roblox game records from `/input/<id>.in` and writes a ranked
-shortlist of the games under 25,000 total visits most likely to pass
-100,000 visits within the following 30 days to `/output/<id>.out`.
+A deterministic Python 3.13 program (standard library only) that reads
+one snapshot of Roblox game records from `/input/<id>.in` and writes a
+ranked shortlist of the games under 25,000 total visits most likely to
+pass 100,000 visits within the following 30 days to `/output/<id>.out`.
 
 Built for the make.fun bounty
 [Undervisited Radar: Rank the Next Roblox Breakout](https://make.fun/bounty/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4)
@@ -15,24 +15,25 @@ Built for the make.fun bounty
 
 ## How it works
 
-1. **Platform gate.** A week where nothing breaks out is slower and weaker
-   than any breakout week, and that shows across the whole platform: the
-   ratio of total daily visits in the second half of the 14-day window to
-   the first half. On the 12 public practice snapshots every breakout week
-   has drift ≥ 1.088 and every no-breakout week has drift ≤ 1.061, so a
-   snapshot below 1.075 answers with an empty list — the only answer that
-   scores on a no-breakout week.
-2. **Robust trend.** Each game's daily visits are fitted with a Theil–Sen
-   log-linear trend (median of all pairwise log slopes), which is nearly
-   blind to the one-day spikes that fill these snapshots. The fitted level
-   on the last day is the launch level.
-3. **Projection.** The fitted daily growth rate (floored at 0, capped at
-   15%/day) is projected 30 days forward at full strength, then multiplied
-   by a staying-power factor from the favorites share (capped at 0.2) and
-   the average session length (capped at 30 minutes).
+1. **Platform gate.** A week where nothing breaks out is slower and
+   weaker than any breakout week, and that shows across the whole
+   platform: the ratio of total daily visits in the second half of the
+   14-day window to the first half. On the 12 public practice snapshots
+   every breakout week has drift ≥ 1.088 and every no-breakout week has
+   drift ≤ 1.061, so a snapshot below 1.075 answers with an empty list
+   — the only answer that scores on a no-breakout week.
+2. **Robust trend.** Each game's daily visits are fitted with a
+   Theil–Sen log-linear trend (median of all pairwise log slopes),
+   which is nearly blind to the one-day spikes that fill these
+   snapshots. The fitted level on the last day is the launch level.
+3. **Projection.** The fitted daily growth rate (floored at 0, capped
+   at 15%/day) is projected 30 days forward at full strength, then
+   multiplied by a staying-power factor from the favorites share
+   (capped at 0.2) and the average session length (capped at 30
+   minutes).
 4. **Gate and rank.** A game is listed only when its projected 30-day
-   visits reach the visits it still needs to hit 100,000. Listed games are
-   ranked by projected visits, highest first; at most 10.
+   visits reach the visits it still needs to hit 100,000. Listed games
+   are ranked by projected visits, highest first; at most 10.
 
 ## Practice results
 
@@ -71,6 +72,15 @@ With no arguments it reads the first `.in` file under `/input` and writes
 to `/output` (or `$MAKEFUN_OUTPUT_DIR` when set). Deterministic: two runs
 on the same input write byte-identical output. Runs in well under a second
 on a 340-game snapshot, inside the 2-second cap.
+
+To confirm determinism on any snapshot, run it twice into two different
+output files and compare them — the files should be byte-identical:
+
+```sh
+python3 main.py /input/p01.in /tmp/run-a.out
+python3 main.py /input/p01.in /tmp/run-b.out
+cmp /tmp/run-a.out /tmp/run-b.out
+```
 
 ## License
 

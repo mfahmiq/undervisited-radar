@@ -1,12 +1,12 @@
 # ENTRY-STATUS — Undervisited Radar (u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4)
 
 - Bounty: $500, deadline 2026-12-06T20:00Z, free entry (no entry fee).
-- Entry: Python 3.13, stdlib only, `main.py` at repo root.
+- Entry: Python 3.13, standard library only, `main.py` at the repo root.
 - Status: **built and verified locally; NOT pushed, NOT submitted.**
   The parent session handles push, bundle, check, and (only after
   Fahmi says "lanjut") submit.
 
-## What the data showed (before any candidate was built)
+## What the practice data showed (before any candidate was built)
 
 - Breakouts are steady growers: median last-day visits 829 vs 115 for
   non-breakouts, median last7/first7 growth ratio 3.83 vs 1.15,
@@ -23,7 +23,7 @@
   14 days) separates the practice weeks: breakout weeks 1.088–1.699,
   no-breakout weeks 0.982–1.061.
 
-## Candidates generated (all scored on the 12 practice snapshots with the official scoring formula; total out of 12)
+## Candidate bracket (every candidate scored on the 12 practice snapshots with the official scoring formula; totals out of 12)
 
 Round 1 — naive and first-principles baselines:
 - C01 last-day visits: 0.77
@@ -147,6 +147,19 @@ Final:
 - Deterministic (ties break on game id), stdlib only, ~60 ms per
   snapshot (cap is 2 s).
 
+### Why F-A won the bracket
+
+The final was decided by 0.018 points, so the choice between F-A and
+F-B is not really about the score — it is about where each one sits
+inside the stable neighbourhood. Every nearby configuration (cap
+15–17%, damping 0.97–0.98, gate 0.9x–1.1x) scores 8.4 or better, and
+F-A sits in the middle of that plateau rather than on its edge, so
+small differences between the practice snapshots and the hidden test
+set are less likely to move it off a cliff. The drift-empty rule is
+the single biggest contributor: without it the same configuration
+drops from 8.71 to the 4–5 range, because any pick at all on a
+no-breakout week scores 0.
+
 ## Practice scores — kit checker (node examples/reference/checker/pack/main.ts), bar 0.4
 
 | case | kind | breakouts | picks | correct | score | pass |
@@ -180,7 +193,7 @@ the explicit-argument path exactly.
 ## Files
 
 - main.py — the program (written, then edited again in a later pass:
-  platform_drift hardened to mixed-length daily series)
+  the pairwise-slope loop was split out into its own helper)
 - README.md — badges, method, results, caveats (written over 3 passes)
 - LICENSE — MIT
 - .makefun/owner.json — claim file, wallet EmxMs7b4c1ZWGwU24Qzau6Wv3bFBNjTqKpYcS9kRYWLX
